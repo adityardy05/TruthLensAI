@@ -4,6 +4,7 @@ from flask import Blueprint, Response, current_app, jsonify, request, stream_wit
 import json
 import queue
 import threading
+import time
 
 from backend.preprocessing.image_ocr import process_image_input
 
@@ -71,13 +72,46 @@ def extract_image_text():
 
 _JOBS = {}
 _JOBS_LOCK = threading.Lock()
+JOB_TTL_SECONDS = 30 * 60
+MAX_STORED_JOBS = 500
+MAX_RUNNING_JOBS = 100
+MAX_JOB_EVENTS = 200
+
+
+def _prune_jobs_locked(now: float | None = None) -> None:
+    """Expire terminal jobs and enforce a bounded in-memory job registry."""
+    now = time.monotonic() if now is None else now
+    expired = [
+        job_id for job_id, job in _JOBS.items()
+        if job["status"] != "running"
+        and now - job.get("finished_at", job["updated_at"]) >= JOB_TTL_SECONDS
+    ]
+    for job_id in expired:
+        _JOBS.pop(job_id, None)
+
+    overflow = len(_JOBS) - MAX_STORED_JOBS
+    if overflow > 0:
+        terminal = sorted(
+            ((job.get("finished_at", job["updated_at"]), job_id)
+             for job_id, job in _JOBS.items() if job["status"] != "running")
+        )
+        for _, job_id in terminal[:overflow]:
+            _JOBS.pop(job_id, None)
 
 
 def create_job() -> str:
     import uuid
-    job_id = uuid.uuid4().hex
+    now = time.monotonic()
     with _JOBS_LOCK:
-        _JOBS[job_id] = {"status": "running", "events": [], "result": None, "error": None}
+        _prune_jobs_locked(now)
+        running = sum(job["status"] == "running" for job in _JOBS.values())
+        if running >= MAX_RUNNING_JOBS:
+            raise RuntimeError("The verification queue is full. Please try again shortly.")
+        job_id = uuid.uuid4().hex
+        _JOBS[job_id] = {
+            "status": "running", "events": [], "next_sequence": 1,
+            "result": None, "error": None, "created_at": now, "updated_at": now,
+        }
     return job_id
 
 
@@ -86,10 +120,15 @@ def append_job_event(job_id: str, event: dict) -> None:
         job = _JOBS.get(job_id)
         if job is None:
             return
-        job["events"].append({**event, "sequence": len(job["events"]) + 1})
+        job["events"].append({**event, "sequence": job["next_sequence"]})
+        job["next_sequence"] += 1
+        if len(job["events"]) > MAX_JOB_EVENTS:
+            del job["events"][:-MAX_JOB_EVENTS]
+        job["updated_at"] = time.monotonic()
 
 
 def finish_job(job_id: str, result=None, error: str | None = None) -> None:
+    now = time.monotonic()
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
         if job is None:
@@ -97,10 +136,14 @@ def finish_job(job_id: str, result=None, error: str | None = None) -> None:
         job["status"] = "failed" if error else "completed"
         job["result"] = result
         job["error"] = error
+        job["updated_at"] = now
+        job["finished_at"] = now
+        _prune_jobs_locked(now)
 
 
 def get_job(job_id: str):
     with _JOBS_LOCK:
+        _prune_jobs_locked()
         job = _JOBS.get(job_id)
         if job is None:
             return None
@@ -163,7 +206,10 @@ def start_verification():
 
     app = current_app._get_current_object()
     service = _service()
-    job_id = create_job()
+    try:
+        job_id = create_job()
+    except RuntimeError as error:
+        return jsonify({"error": str(error)}), 503
     worker = threading.Thread(
         target=_run_verification_job,
         args=(job_id, app, service, mode, payload, image_bytes),
