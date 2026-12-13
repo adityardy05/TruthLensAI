@@ -23,6 +23,25 @@
    result panels are populated from that real response.
    ============================================================ */
 
+/* Labels are kept in sync with the original five-stage UI in index.html.
+   These arrays provide text only; the existing markup and Tailwind classes
+   below continue to control the original visual design. */
+const SIDE_STEP_LABELS = [
+    'Breaking down the claim',
+    'Checking sources',
+    'Consulting reviewers',
+    'Weighing confidence',
+    'Reaching a verdict'
+];
+
+const PIPELINE_STEPS = [
+    { title: 'Breaking down the claim', agent: 'Decompose Agent', suffix: ' · Running...' },
+    { title: 'Checking sources', agent: 'Credibility Agent', suffix: ' · Running...' },
+    { title: 'Consulting reviewers', agent: 'Evidence Agent', suffix: ' · Running...' },
+    { title: 'Weighing confidence', agent: 'Judge Agent', suffix: ' · Running...' },
+    { title: 'Reaching a verdict', agent: 'Synthesis', suffix: ' · Running...' }
+];
+
 /* Every simulated stage timer, so a new claim or a reset can cancel
    an in-flight run instead of letting two runs fight over the DOM. */
 let checkingTimers = [];
