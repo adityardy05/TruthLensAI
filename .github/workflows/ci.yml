@@ -1,0 +1,71 @@
+name: TruthLens CI
+
+on:
+  pull_request:
+    branches:
+      - feature/searxng-permanent-evidence-store
+      - fix/reliability-hardening
+      - rag
+  push:
+    branches:
+      - feature/searxng-permanent-evidence-store
+      - rag
+      - fix/truthlens-p0-p1-audit
+      - fix/reliability-hardening
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: Python test suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+  javascript-checks:
+    name: JavaScript syntax checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check frontend JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            echo "Checking $file"
+            node --check "$file"
+          done < <(find frontend/js -type f -name '*.js' -print | sort)
+
+  docker-build:
+    name: Build deployment image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build --tag truthlens-ci .

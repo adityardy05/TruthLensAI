@@ -19,9 +19,16 @@ class UnifiedArchitectureTests(unittest.TestCase):
     def test_service_composes_retrieval_and_graph(self, graph):
         graph.return_value = {"verdict": "TRUE", "final_confidence": 85, "justification": "Supported.",
                               "recommendation": "Likely accurate", "persona_insights": {}, "rounds_executed": 1}
-        result = VerificationService(FakeRetriever(), 1024).verify_text("A verifiable claim.")
+        cache = Mock()
+        cache.get.return_value = None
+
+        service = VerificationService(FakeRetriever(), 1024, verdict_cache=cache)
+        result = service.verify_text("A verifiable claim.")
+
         self.assertEqual(result["verdict"], "TRUE")
         graph.assert_called_once()
+        cache.get.assert_called_once()
+        cache.set.assert_called_once()
 
     def test_api_contract(self):
         app = Flask(__name__)
@@ -44,4 +51,3 @@ class UnifiedArchitectureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
