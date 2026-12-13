@@ -199,11 +199,11 @@ def route_after_gate(state: VerificationState) -> str:
 
     Possible routes:
 
-        confidence >= 0.85
+        confidence >= 0.80
             ↓
         final_judgment
 
-        confidence < 0.85
+        confidence < 0.80
             ↓
         round2_qa
     """
