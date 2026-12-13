@@ -10,9 +10,9 @@ Flow:
     round1_qa
         ↓
     confidence_gate
-        ├── confidence >= 0.85 → final_judgment
+        ├── confidence >= 0.80 → final_judgment
         │
-        └── confidence < 0.85 → round2_qa
+        └── confidence < 0.80 → round2_qa
                                       ↓
                                   round3_qa
                                       ↓
